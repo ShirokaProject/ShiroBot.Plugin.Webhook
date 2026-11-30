@@ -1,7 +1,45 @@
 # ShiroBot.Plugin.Webhook
 
-Build the plugin with `dotnet build -c Release`. The generated project includes a `ping` command
-that replies with `pong`; replace it with your own routes in `src/Plugin.cs`.
+开放一个 HTTP Webhook，把外部推送的消息转发到配置的适配器实例的群或私聊。
+
+## 配置
+
+| 键 | 说明 |
+|---|---|
+| `enabled` | 关闭后接口返回 503 |
+| `token` | 调用令牌，留空时首次加载自动生成 |
+| `target_instance` | 适配器实例 ID（如 `milky`），留空用宿主默认适配器 |
+| `target_type` | `group` 或 `direct` |
+| `target_id` | 群号或用户 ID |
+| `allow_override` | 允许请求体里的 `instance`、`type`、`target` 覆盖上面的目标 |
+
+## 调用
+
+接口挂在宿主 HTTP API 上（需开启宿主 API 服务），地址在插件加载时打印：
+
+```
+POST http://<宿主地址>/plugin/Webhook/push
+```
+
+令牌可通过 `Authorization: Bearer <token>`、`X-Webhook-Token: <token>` 或 `?token=<token>` 传入。
+
+```sh
+# 纯文本：请求体整个作为消息
+curl -X POST "http://127.0.0.1:7001/plugin/Webhook/push" \
+  -H "Authorization: Bearer $TOKEN" -d "部署完成"
+
+# JSON：text、images（或单个 image），开启 allow_override 后可带 instance / type / target
+curl -X POST "http://127.0.0.1:7001/plugin/Webhook/push" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"text":"告警","images":["https://example.com/a.png"]}'
+```
+
+成功返回 `{"ok":true,"message_id":"..."}`；失败返回 `{"ok":false,"error":"...","message":"..."}`，
+状态码：401 令牌无效，400 请求体有误或消息为空，503 已停用/实例未运行，502 适配器发送失败。请求体上限 64 KB。
+
+## 开发
+
+Build the plugin with `dotnet build -c Release`.
 
 In Rider, select `ShiroBot` in the top-right run selector and set the IDE build
 configuration to Debug. Use the same profile for Run or Debug: it starts the managed
