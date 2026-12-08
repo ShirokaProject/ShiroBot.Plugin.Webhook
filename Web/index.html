@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Webhook 调用与测试</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font: 14px/1.6 system-ui, sans-serif;
+      --surface: Canvas;
+      --ink: CanvasText;
+      --muted: color-mix(in srgb, CanvasText 70%, Canvas);
+      --outline: color-mix(in srgb, CanvasText 22%, Canvas);
+      --panel: color-mix(in srgb, CanvasText 4%, Canvas);
+      --accent: LinkText;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: transparent; }
+    main { max-width: 1120px; margin: auto; padding: 16px; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: 24px; line-height: 1.3; }
+    h2 { font-size: 18px; line-height: 1.4; }
+    header, .heading, .inline, .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    header, .heading { justify-content: space-between; }
+    .intro, .muted, small { color: var(--muted); }
+    .intro { margin: 8px 0 24px; }
+    .section { padding: 24px 0; border-top: 1px solid var(--outline); }
+    .heading { margin-bottom: 16px; }
+    .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .field { min-width: 0; }
+    .wide { grid-column: 1 / -1; }
+    label, legend { display: block; font-weight: 600; margin-bottom: 8px; }
+    input, select, textarea, button { font: inherit; color: inherit; }
+    input, select, textarea {
+      width: 100%; min-width: 0; border: 1px solid var(--outline); border-radius: 8px;
+      background: var(--surface); padding: 10px 12px; min-height: 44px;
+    }
+    textarea { resize: vertical; min-height: 112px; }
+    button { min-height: 44px; padding: 8px 16px; border: 1px solid var(--outline); border-radius: 8px; background: var(--panel); cursor: pointer; }
+    button:hover:not(:disabled) { background: color-mix(in srgb, CanvasText 10%, Canvas); }
+    button:disabled { opacity: .55; cursor: default; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: Canvas; font-weight: 600; }
+    button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 85%, CanvasText); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    .inline { flex-wrap: nowrap; }
+    .inline input { flex: 1; }
+    .inline button { flex: 0 0 auto; }
+    small { display: block; margin-top: 8px; }
+    code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    pre { margin: 0; padding: 16px; border-radius: 8px; background: var(--panel); font-size: 13px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .summary { margin-top: 16px; padding: 12px 16px; border-radius: 8px; background: var(--panel); }
+    #notice, #feedback { margin-top: 12px; }
+    #notice { font-weight: 600; }
+    #feedback { overflow-wrap: anywhere; }
+    .actions { margin-top: 16px; }
+    fieldset { padding: 0; margin: 16px 0 0; border: 0; min-width: 0; }
+    .result { margin-top: 16px; }
+    .result strong { display: block; margin-bottom: 8px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th, td { padding: 12px 8px; border-bottom: 1px solid var(--outline); vertical-align: top; }
+    th:first-child, td:first-child { padding-left: 0; }
+    th { font-weight: 600; }
+    details { margin-top: 16px; }
+    summary { cursor: pointer; min-height: 44px; padding: 10px 0; font-weight: 600; }
+    #page-status { font-size: 13px; }
+    #copy-status { min-height: 24px; margin-top: 8px; }
+    [hidden] { display: none !important; }
+    @media (max-width: 640px) {
+      main { padding: 12px; }
+      .fields { grid-template-columns: 1fr; }
+      .section { padding: 20px 0; }
+      .token-controls { flex-wrap: wrap; }
+      .token-controls input { flex-basis: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Webhook</h1>
+      <span id="page-status" role="status">正在读取配置…</span>
+    </header>
+    <p class="intro">将外部服务的通知推送到群聊或私聊。在这里获取调用方式，并发送一条测试消息。</p>
+    <section class="section" aria-labelledby="connection-heading">
+      <div class="heading"><h2 id="connection-heading">接入信息</h2><button id="refresh" type="button">刷新配置</button></div>
+      <div class="fields">
+        <div class="field wide">
+          <label for="endpoint">调用地址</label>
+          <div class="inline"><input id="endpoint" type="url" class="mono" spellcheck="false" autocomplete="off"><button id="copy-url" type="button" disabled>复制地址</button></div>
+          <small>外部服务需能访问此地址；使用反向代理时可修改为公开地址，下面的示例会同步更新。</small>
+        </div>
+        <div class="field wide">
+          <label for="token">Webhook 令牌</label>
+          <div class="inline token-controls">
+            <input id="token" type="password" class="mono" readonly autocomplete="off" aria-describedby="token-help">
+            <button id="reveal-token" type="button" aria-pressed="false" disabled>显示令牌</button>
+            <button id="copy-token" type="button" disabled>复制令牌</button>
+          </div>
+          <small id="token-help">使用此插件的令牌作为 Bearer 凭据。修改令牌或推送目标后，点击「刷新配置」。</small>
+        </div>
+      </div>
+      <p id="target-summary" class="summary" style="white-space: pre-wrap; overflow-wrap: anywhere">正在读取推送目标…</p>
+      <p id="notice" role="status"></p>
+      <p id="copy-status" class="muted" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="section" aria-labelledby="test-heading">
+      <div class="heading"><h2 id="test-heading">发送测试</h2><span class="muted">请求体上限 64 KB</span></div>
+      <div>
+        <fieldset id="test-fields" disabled>
+          <div class="fields">
+            <div class="field wide"><label for="text">消息文本</label><textarea id="text" placeholder="填写要推送的消息">这是一条来自 Webhook 的测试消息。</textarea></div>
+            <div class="field wide"><label for="images">图片地址（可选）</label><textarea id="images" rows="2" placeholder="每行一个图片 URL；可与文本一起发送"></textarea></div>
+          </div>
+          <fieldset id="overrides" hidden>
+            <legend>本次请求的目标（可选）</legend>
+            <div class="fields">
+              <div class="field"><label for="instance">适配器实例</label><select id="instance"><option value="">使用插件配置</option></select></div>
+              <div class="field"><label for="type">目标类型</label><select id="type"><option value="">使用插件配置</option><option value="group">群聊（group）</option><option value="direct">私聊（direct）</option></select></div>
+              <div class="field wide"><label for="target">群号或用户 ID</label><input id="target" type="text" autocomplete="off" placeholder="留空使用插件配置"></div>
+              <div class="field wide"><label for="targets">多个推送目标（可选）</label><textarea id="targets" rows="3" placeholder="每行一个 实例ID:群号或用户ID，例如 milky:123456"></textarea></div>
+            </div>
+            <small>填写多个目标时，请将上方「适配器实例」和「群号或用户 ID」留空。填写单个目标 ID 时，仅向该目标发送。全部留空则发送到配置中的所有目标；不会保存为插件配置。</small>
+          </fieldset>
+          <div class="actions"><button id="send" class="primary" type="button">发送测试消息</button><span class="muted">会向本次请求的所有目标发送真实消息。</span></div>
+        </fieldset>
+      </div>
+      <p id="feedback" role="status" aria-live="polite"></p>
+      <div id="result" class="result" hidden><strong id="result-status"></strong><pre id="result-body" tabindex="0" aria-label="测试响应"></pre></div>
+      <small>测试使用当前宿主和最新插件配置；上方调用地址用于生成外部调用示例。</small>
+    </section>
+
+    <section class="section" aria-labelledby="examples-heading">
+      <div class="heading"><h2 id="examples-heading">调用示例</h2><button id="copy-example" type="button" disabled>复制示例</button></div>
+      <p class="muted">先将 <code>WEBHOOK_TOKEN</code> 环境变量设为上方令牌。JSON 示例与测试表单内容同步。</p>
+      <label for="example-kind">请求格式</label>
+      <select id="example-kind"><option value="json">JSON · 文本与图片</option><option value="text">纯文本</option></select>
+      <pre id="example" tabindex="0" aria-label="cURL 调用示例" style="margin-top: 16px"></pre>
+      <details>
+        <summary>鉴权与请求字段</summary>
+        <p>向 <code id="request-path">上方调用地址</code> 发送 <code>POST</code> 请求。入口可在插件配置的「路径前缀」中修改。推荐 <code>Authorization: Bearer &lt;令牌&gt;</code>，也支持 <code>X-Webhook-Token: &lt;令牌&gt;</code> 或查询参数 <code>?token=&lt;令牌&gt;</code>。</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>字段</th><th>类型</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td><code>text</code></td><td>string</td><td>消息文本；与图片至少提供一项。</td></tr>
+            <tr><td><code>images</code></td><td>string[]</td><td>图片 URL 数组；单张图片也可用 <code>image</code>。</td></tr>
+            <tr><td><code>instance</code></td><td>string</td><td>适配器实例 ID，仅在 <code>allow_override</code> 开启时生效。</td></tr>
+            <tr><td><code>type</code></td><td>string</td><td><code>group</code>（群聊）或 <code>direct</code>（私聊），仅在允许覆盖时生效。</td></tr>
+            <tr><td><code>target</code></td><td>string</td><td>群号或用户 ID，仅在允许覆盖时生效。</td></tr>
+            <tr><td><code>targets</code></td><td>string[]</td><td>多个 <code>实例ID:群号或用户ID</code>，仅在允许覆盖时生效；不能与 <code>instance</code> 或 <code>target</code> 同用。重复项只发送一次。</td></tr>
+          </tbody>
+        </table></div>
+        <p style="margin-top: 12px">纯文本请求使用 <code>Content-Type: text/plain; charset=utf-8</code>，整个请求体将作为消息文本。</p>
+      </details>
+      <details>
+        <summary>响应与常见错误</summary>
+        <pre>{"ok":true,"message_id":"消息 ID"}</pre>
+        <p style="margin-top: 12px">多个目标返回 <code>total</code>、<code>succeeded</code>、<code>failed</code> 和逐项 <code>results</code>，每项包含实例、目标及消息 ID 或错误。某个目标失败不影响其他目标；仅重试失败项，避免重复发送。</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>状态码</th><th>含义</th></tr></thead>
+          <tbody>
+            <tr><td>200</td><td>全部发送成功；单目标返回 <code>message_id</code>，多目标返回 <code>results</code>。</td></tr>
+            <tr><td>207</td><td>部分目标发送成功，<code>ok: false</code>，详情见 <code>results</code>。</td></tr>
+            <tr><td>400</td><td>JSON 格式、目标类型、消息内容或请求体大小无效。</td></tr>
+            <tr><td>401</td><td>令牌缺失或无效。</td></tr>
+            <tr><td>500</td><td><code>no_target</code>：未配置推送目标。</td></tr>
+            <tr><td>502</td><td>适配器发送失败，详情见返回的 <code>message</code>。</td></tr>
+            <tr><td>503</td><td>Webhook 已停用，或适配器实例不可用。</td></tr>
+          </tbody>
+        </table></div>
+        <p style="margin-top: 12px">失败返回 <code>{"ok":false,"error":"错误代码","message":"错误说明"}</code>。</p>
+      </details>
+    </section>
+  </main>
+  <script>
+    const dashboard = window.ShiroBotDashboard;
+    const $ = selector => document.querySelector(selector);
+    let config;
+    let loading = false;
+    let sending = false;
+    let endpointEdited = false;
+
+    function payload() {
+      const body = {};
+      if ($('#text').value.trim()) body.text = $('#text').value;
+      const images = $('#images').value.split(/\r?\n/).map(value => value.trim()).filter(Boolean);
+      if (images.length) body.images = images;
+      if (config?.allow_override) {
+        const targets = $('#targets').value.split(/\r?\n/).map(value => value.trim()).filter(Boolean);
+        if (targets.length) body.targets = targets;
+        for (const name of ['instance', 'type', 'target']) {
+          const value = $('#' + name).value.trim();
+          if (value) body[name] = value;
+        }
+      }
+      return body;
+    }
+
+    const quote = value => "'" + value.replaceAll("'", "'\"'\"'") + "'";
+
+    function updateExample() {
+      const url = $('#endpoint').value.trim() || config?.endpoint || 'http://<宿主地址>/plugin/<路径前缀>/push';
+      try { $('#request-path').textContent = new URL(url).pathname; }
+      catch { $('#request-path').textContent = '上方调用地址'; }
+      const plain = $('#example-kind').value === 'text';
+      const body = plain ? $('#text').value : JSON.stringify(payload(), null, 2);
+      $('#example').textContent = [
+        'curl --request POST ' + quote(url) + ' \\',
+        '  --header "Authorization: Bearer $WEBHOOK_TOKEN" \\',
+        '  --header ' + quote(plain ? 'Content-Type: text/plain; charset=utf-8' : 'Content-Type: application/json') + ' \\',
+        '  --data-raw ' + quote(body)
+      ].join('\n');
+    }
+
+    function updateSendButton() {
+      const body = payload();
+      const hasTarget = Boolean(config?.resolved_targets?.length || config?.target_id?.trim() || body.target || body.targets?.length);
+      const conflictingTargets = body.targets?.length && (body.instance || body.target);
+      $('#send').disabled = !config?.enabled || !hasTarget || conflictingTargets || loading || sending || (!body.text && !body.images?.length);
+    }
+
+    function defaultEndpoint(value) {
+      try {
+        if (document.referrer) return new URL(new URL(value).pathname, document.referrer).href;
+      } catch { /* Use the URL advertised by the host. */ }
+      return value;
+    }
+
+    async function loadConfig() {
+      if (loading || sending) return;
+      loading = true;
+      $('#refresh').disabled = true;
+      $('#test-fields').disabled = true;
+      $('#page-status').textContent = '正在读取配置…';
+      $('#notice').textContent = '';
+      try {
+        const response = await dashboard.request('/info');
+        if (!response.ok) throw new Error('读取配置失败：HTTP ' + response.status);
+        const previousEndpoint = config?.endpoint;
+        config = await response.json();
+        if (endpointEdited && previousEndpoint && previousEndpoint !== config.endpoint) {
+          try {
+            const advertised = new URL(config.endpoint);
+            const edited = new URL($('#endpoint').value);
+            edited.pathname = advertised.pathname;
+            $('#endpoint').value = edited.href;
+          } catch { endpointEdited = false; }
+        }
+        $('#token').value = config.token;
+        $('#token').type = 'password';
+        $('#reveal-token').textContent = '显示令牌';
+        $('#reveal-token').setAttribute('aria-pressed', 'false');
+        if (!endpointEdited) $('#endpoint').value = defaultEndpoint(config.endpoint);
+        $('#page-status').textContent = config.enabled ? '已启用' : '已停用';
+        const targets = config.resolved_targets || (config.target_id?.trim() ? [{instance: config.target_instance, target: config.target_id}] : []);
+        $('#target-summary').textContent = `当前目标：${config.target_type === 'direct' ? '私聊' : '群聊'} · ${targets.length} 个 · ${config.allow_override ? '允许请求覆盖目标' : '使用固定目标'}\n` + targets.map(target => `${target.instance || '宿主默认'}:${target.target}`).join('\n');
+        $('#notice').textContent = !config.enabled ? 'Webhook 已停用，请先在插件配置中启用。' : !targets.length ? (config.allow_override ? '尚未配置默认目标，请在下方填写本次请求的目标。' : '请先在插件配置的「推送目标列表」中添加 实例ID:群号或用户ID，然后刷新此页。') : '';
+        $('#overrides').hidden = !config.allow_override;
+        const selectedInstance = $('#instance').value;
+        $('#instance').replaceChildren(new Option('使用插件配置', ''));
+        for (const instance of config.instances) $('#instance').add(new Option(`${instance.name} · ${instance.id} (${instance.platform})`, instance.id));
+        if ([...$('#instance').options].some(option => option.value === selectedInstance)) $('#instance').value = selectedInstance;
+        $('#target').placeholder = config.target_id || '输入群号或用户 ID';
+        for (const id of ['copy-url', 'copy-token', 'reveal-token', 'copy-example']) $('#' + id).disabled = false;
+        $('#test-fields').disabled = false;
+        updateExample();
+      } catch (error) {
+        config = undefined;
+        $('#page-status').textContent = '配置读取失败';
+        $('#notice').textContent = error.message || '无法连接插件，请刷新重试。';
+        for (const id of ['copy-url', 'copy-token', 'reveal-token', 'copy-example']) $('#' + id).disabled = true;
+        $('#token').value = '';
+      } finally {
+        loading = false;
+        $('#refresh').disabled = false;
+        updateSendButton();
+      }
+    }
+
+    async function copy(value, label) {
+      try {
+        if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(value);
+        else throw new Error('Clipboard unavailable');
+        $('#copy-status').textContent = label + '已复制。';
+      } catch {
+        const input = document.createElement('textarea');
+        input.value = value;
+        input.style.position = 'fixed';
+        input.style.opacity = '0';
+        document.body.append(input);
+        input.select();
+        const copied = document.execCommand('copy');
+        input.remove();
+        $('#copy-status').textContent = copied ? label + '已复制。' : '浏览器不允许自动复制，请选中对应内容手动复制。';
+      }
+    }
+
+    $('#refresh').addEventListener('click', loadConfig);
+    $('#endpoint').addEventListener('input', () => { endpointEdited = true; updateExample(); });
+    $('#copy-url').addEventListener('click', () => copy($('#endpoint').value, '调用地址'));
+    $('#copy-token').addEventListener('click', () => copy($('#token').value, '令牌'));
+    $('#copy-example').addEventListener('click', () => copy($('#example').textContent, '示例'));
+    $('#reveal-token').addEventListener('click', () => {
+      const show = $('#token').type === 'password';
+      $('#token').type = show ? 'text' : 'password';
+      $('#reveal-token').textContent = show ? '隐藏令牌' : '显示令牌';
+      $('#reveal-token').setAttribute('aria-pressed', String(show));
+    });
+    for (const id of ['text', 'images', 'instance', 'type', 'target', 'targets', 'example-kind']) {
+      $('#' + id).addEventListener('input', () => { updateExample(); updateSendButton(); });
+    }
+    // Dashboard pages run in a sandbox without allow-forms; use clicks rather than form submission.
+    $('#send').addEventListener('click', async () => {
+      if ($('#send').disabled || sending) return;
+      const body = JSON.stringify(payload());
+      if (new TextEncoder().encode(body).length > config.max_body_bytes) {
+        $('#feedback').textContent = '请求体超过 64 KB，请缩短消息或减少图片地址。';
+        return;
+      }
+      sending = true;
+      $('#send').textContent = '正在发送…';
+      $('#test-fields').disabled = true;
+      $('#refresh').disabled = true;
+      $('#feedback').textContent = '正在发送测试消息…';
+      $('#result').hidden = true;
+      const started = performance.now();
+      try {
+        const response = await dashboard.request('/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+        const raw = await response.text();
+        let result;
+        try { result = JSON.parse(raw); } catch { /* Show non-JSON server errors as text. */ }
+        $('#result-status').textContent = `HTTP ${response.status} · ${Math.round(performance.now() - started)} ms`;
+        $('#result-body').textContent = result ? JSON.stringify(result, null, 2) : raw;
+        $('#result').hidden = false;
+        $('#feedback').textContent = Array.isArray(result?.results)
+          ? `发送完成：${result.succeeded}/${result.total} 个目标成功，${result.failed} 个失败。` + (result.failed ? '请查看下方结果，仅重试失败目标。' : '')
+          : response.ok && result?.ok ? '发送成功，消息 ID：' + result.message_id : '发送失败：' + (result?.message || result?.error || '请查看下方响应。');
+      } catch (error) {
+        $('#feedback').textContent = '请求未完成：' + (error.message || '连接中断。请先确认消息是否送达，再决定是否重试。');
+      } finally {
+        sending = false;
+        $('#test-fields').disabled = false;
+        $('#refresh').disabled = false;
+        $('#send').textContent = '发送测试消息';
+        updateSendButton();
+      }
+    });
+    updateExample();
+    loadConfig();
+  </script>
+</body>
+</html>

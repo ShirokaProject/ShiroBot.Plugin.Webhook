@@ -1,0 +1,21 @@
+@baseUrl = http://127.0.0.1:7001
+@routePrefix = Webhook
+
+### Anonymous health check: 200 when enabled, 503 when disabled
+GET {{baseUrl}}/plugin/Webhook/health
+
+### Public reverse proxy health check
+GET https://shiro.qwq.lu/health
+
+### Configured push endpoint without credentials: 401, no message sent
+POST {{baseUrl}}/plugin/{{routePrefix}}/push
+Content-Type: application/json
+
+{}
+
+### Multiple recipients (sends real messages; requires allow_override = true and your own IDs)
+POST {{baseUrl}}/plugin/{{routePrefix}}/push
+Authorization: Bearer {{$processEnv WEBHOOK_TOKEN}}
+Content-Type: application/json
+
+{"text":"Webhook 多目标测试", "type":"direct", "targets":["milky:123456", "telegram:987654"]}
