@@ -12,7 +12,8 @@ using ShiroBot.SDK.Plugin;
 
 namespace ShiroBot.Plugin.Webhook;
 
-[BotPlugin(PluginId, Name = "Webhook", Version = "0.1.0", Author = "geruipu", Category = PluginCategory.Integration,
+[BotPlugin(PluginId, Name = "Webhook", Version = "0.1.1", Author = "geruipu", Category = PluginCategory.Integration,
+    Models = [],
     GithubRepo = "ShirokaProject/ShiroBot.Plugin.Webhook",
     Description = "开放 HTTP Webhook，把外部推送的消息转发到指定适配器的群或私聊。")]
 public sealed partial class Plugin : PluginBase<PluginConfig>
